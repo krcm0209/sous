@@ -50,12 +50,14 @@ dependencies = [
     # mx.clear_streams() before exiting (ml-explore/mlx#4327) — sous complies
     # via engine.base.release_mlx_thread_state. A new mlx-touching thread that
     # skips it segfaults the daemon; see the helper's docstring.
-    "mlx==0.32.3",
+    "mlx==0.32.4",
     "mlx-lm>=0.31",
     # Never below 0.7.0, where generate_step re-applies a caller's
     # position_ids/rope_deltas over the embedding helper's; below it
-    # VLMEngine._positions is silently overwritten and inert.
-    "mlx-vlm==0.7.8",
+    # VLMEngine._positions is silently overwritten and inert. The two pins
+    # move as a pair: mlx-vlm's exact verifier mirrors mlx's own quantized
+    # matmul, and from 0.7.9 it mirrors the one mlx 0.32.4 changed.
+    "mlx-vlm==0.7.10",
     "psutil>=7",
     # `sous top` (src/sous/tui.py) imports rich.text.Text directly. Textual
     # pulls rich in, but a direct import must be a direct dependency.

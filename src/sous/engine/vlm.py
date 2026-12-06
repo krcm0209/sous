@@ -172,7 +172,7 @@ class VLMEngine:
     ):
         from mlx_vlm import load
 
-        from sous.engine import int8prefill, verifyattn
+        from sous.engine import int8prefill, verifyattn, verifynorm
         from sous.engine.base import live_headroom, measure_cache_budget
 
         self.model_id = model_id
@@ -202,6 +202,10 @@ class VLMEngine:
                     f" {model_id} ({e}); generating without it",
                     stacklevel=2,
                 )
+        # mlx-vlm's verifier and plain forward normalise a gated-delta layer's
+        # q and k with different epsilons; with a drafter the verifier is given
+        # the forward's, or no verify row would equal its one-row decode call.
+        self.verify_norm_status = verifynorm.enable(self._model, enabled=self._draft is not None)
         # Only speculation runs the verifier, so only a drafter that loaded
         # earns the probe; before the budget is measured, so the probe's
         # transient K/V is already released.
@@ -500,13 +504,17 @@ class VLMEngine:
             return sink
         # max_tokens=0 is prefill-only: dispatch has an explicit
         # `if not generated_tokens:` branch that yields a result and returns
-        # without touching any cache state.
+        # without touching any cache state. The explicit temperature keeps the
+        # token generate_step samples after the last forward, and throws away,
+        # an argmax: unset, it resolves to the checkpoint's own and the sample
+        # is a draw from mx.random, one per prefilled segment.
         with self._draft_context.arm(model, sink):
             generate(
                 model,
                 processor,
                 "",
                 max_tokens=0,
+                temperature=0,
                 verbose=False,
                 prompt_cache=cache,
                 input_ids=mx.array(token_ids)[None],

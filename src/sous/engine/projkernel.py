@@ -1131,7 +1131,7 @@ SUPPORTED_DRAFTER_KINDS = frozenset({"dflash"})
 # sha256 of inspect.getsource, keyed "module:qualname". getsource follows
 # __wrapped__ through both hooks and int8's wrappers, so these are mlx's and
 # mlx-vlm's own sources whatever is installed over them. Validated on the mlx
-# releases in verifyattn.VALIDATED_MLX and on mlx-vlm 0.7.2 and 0.7.8, one
+# releases in verifyattn.VALIDATED_MLX and on mlx-vlm 0.7.2, 0.7.8 and 0.7.10, one
 # digest per release that moved a function; add a digest only after re-reading
 # that function against both hooks.
 # The exact verifier, whose seven pinned methods share this prefix.
@@ -1192,6 +1192,11 @@ VALIDATED_PROJ_SOURCES: dict[str, frozenset[str]] = {
             "ace632f74028d998d34c8b867b44632c13816e0db4567d37401a0bc657dc7a6a",
             # 0.7.8: temperature = clamp_temperature(temperature) before the greedy test.
             "512faa6ca6b7162d7da1d8983d65e8975b79c663f0b5584df96e6b0838a32f37",
+            # 0.7.10: an unset temperature, top_p or top_k resolves from the
+            # checkpoint's generation config before the clamp. The engine hands
+            # every call a sampler or an explicit temperature of 0, so the
+            # forwards, their chunking and the greedy test read as before.
+            "9722b6e02cc6d8d917c41c9656ea4725aa1e6e7ea700e17c053f8933b169a768",
         }
     ),
     "mlx.nn:QuantizedLinear.__call__": frozenset(
@@ -1220,7 +1225,7 @@ VALIDATED_PROJ_SOURCES: dict[str, frozenset[str]] = {
 # through the loaded drafter's own classes (_draft_pins_reason), so a component
 # that overrides one of them reads as drift rather than as the pinned code.
 # Validated on mlx-vlm 0.7.2 with the v1 DFlash and the DFlash2 drafters, and
-# every one unchanged in 0.7.8.
+# every one unchanged in 0.7.8 and 0.7.10.
 _DFLASH = "mlx_vlm.speculative.drafters.qwen3_dflash.dflash"
 _DFLASH2 = "mlx_vlm.speculative.drafters.dflash2.dflash2"
 # The drafter classes those pins were read for, by module:qualname. Any other

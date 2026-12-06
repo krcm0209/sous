@@ -514,7 +514,13 @@ VALIDATED_DECODE_SOURCES: dict[str, frozenset[str]] = {
         }
     ),
     "LanguageModel.__call__": frozenset(
-        {"af7f3f6427c2e59ab5266798b7518eaf026c3f7f749dd0962e38a6acece49cc9"}
+        {
+            "af7f3f6427c2e59ab5266798b7518eaf026c3f7f749dd0962e38a6acece49cc9",
+            # 0.7.10: the cache offset is read through base.cache_position_offset,
+            # which for a KVCache (a Python-int offset, no rotating cursor) is the
+            # same cache.offset the line read before.
+            "d925c57fbd093bff1307512b43f463e2debc8da15a048d28fa836de8f307fcbf",
+        }
     ),
 }
 

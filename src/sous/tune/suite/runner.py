@@ -229,9 +229,10 @@ class CountingEngine:
 
     def __getattr__(self, name: str):
         # drafter, draft_block, positions, int8_prefill_status,
-        # verify_attention_status, draft_context_status, attention_tile_status,
-        # projection_kernel_status, projection_kernel_drafter_status,
-        # projection_tile_status, kv_int8_status: whatever the backend has,
+        # verify_attention_status, verify_norm_status, draft_context_status,
+        # attention_tile_status, projection_kernel_status,
+        # projection_kernel_drafter_status, projection_tile_status,
+        # kv_int8_status: whatever the backend has,
         # read through getattr(..., None) by ManagedEngine.
         return getattr(self._inner, name)
 
