@@ -202,7 +202,12 @@ cache) and `verify_attention=active|unavailable|off` (whether speculative
 verify runs its attention as grouped exact calls, which with the attention
 tile active take only the rows that see fewer than 1,536 keys, the rest
 running on the tile; with `verify_attention_probe_s=` when the load-time
-exactness probe ran) and
+exactness probe ran),
+`verify_norm=active|unavailable|off` (whether the exact verifier normalises
+a gated-delta layer's q and k as the plain forward does, which mlx-vlm from
+0.7.9 does not on its own; `off` means no drafter loaded, and `unavailable`
+that a drafter's verify rows may differ from decode's — the status
+document's `verify_norm` block carries the reason) and
 `draft_context=active|unavailable|off` (whether the drafter is handed the
 prompt's hidden states on the prompt-cache path, with
 `draft_context_window=` when it is; `off` means no drafter loaded, and

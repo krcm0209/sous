@@ -228,3 +228,38 @@ def test_without_the_engines_kwargs_the_helpers_local_positions_reach_the_model(
     for kwargs in _forward_kwargs():
         assert set(kwargs["position_ids"].flatten().tolist()) == {999}
         assert kwargs["rope_deltas"].tolist() == [[7]]
+
+
+def test_a_prefill_never_draws_from_the_random_state_whatever_the_checkpoint_samples_at(
+    monkeypatch,
+):
+    """generate_step resolves an unset temperature from the checkpoint's
+    generation config (from mlx-vlm 0.7.9), and every prefill ends in a forward
+    whose token it samples and throws away: at the checkpoint's temperature
+    that is a draw from mx.random, so a seeded turn's tokens would depend on
+    how many segments its prompt was prefilled in."""
+    from mlx_vlm.generate.ar import generate_step
+
+    calls: dict[str, dict] = {}
+    stub = types.SimpleNamespace(generate=lambda m, p, prompt, **kw: calls.update(prefill=kw))
+    monkeypatch.setitem(sys.modules, "mlx_vlm", stub)
+    _engine(_Model()).prefill([_Layer(), _Layer(offset=40)], [1, 2, 3])
+    sampling = {k: v for k, v in calls["prefill"].items() if k in ("temperature", "sampler")}
+
+    model = _LocalPositionsHelper()
+    model.config = types.SimpleNamespace(temperature=0.7)
+    mx.random.seed(7)
+    untouched = mx.random.uniform(shape=(4,))
+    mx.random.seed(7)
+    list(
+        generate_step(
+            mx.array([[5, 6]]),
+            model,  # ty: ignore[invalid-argument-type]
+            None,
+            None,
+            prompt_cache=[types.SimpleNamespace(offset=40, state=None)],
+            max_tokens=0,
+            **sampling,
+        )
+    )
+    assert mx.array_equal(mx.random.uniform(shape=(4,)), untouched).item()

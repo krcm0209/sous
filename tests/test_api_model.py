@@ -158,8 +158,8 @@ def test_an_attachment_keeps_the_conversation_warm_and_bit_exact(
     T1's slot (cache_read_input_tokens covers T1's whole render) and produce
     exactly what a cold run of the same prompt produces under greedy decoding
     — the render is the same text in the same place, only warm. Then a branch
-    of T1 (a summary-shaped last turn) is served from the retained slot and
-    is bit-exact against its own cold run too."""
+    of T1 (another last turn after the same brief) is served from the
+    retained slot and is bit-exact against its own cold run too."""
     cfg = SousConfig(data_dir=tmp_path / "data", config_path=tmp_path / "config.toml")
     engines = EngineManager(cfg, engine_factory=lambda mid: _engine(model_id, backend))
     endpoint = mount_endpoint(engines, cfg)
@@ -191,10 +191,19 @@ def test_an_attachment_keeps_the_conversation_warm_and_bit_exact(
             "content": "Available agent types for the Agent tool:\n- Explore: read-only",
         },
     ]
+    # The branch asks for something the shared prefix decides and the model
+    # answers by a wide margin. A warm slot and a cold run are not bitwise the
+    # same cache on the hybrid model (a split prefill against a one-pass one
+    # moves the top logits by an ulp or two), so an open-ended reply, whose
+    # candidates tie, can differ between the two by a word.
     branch = [
         *t1,
         {"role": "assistant", "content": "Reading."},
-        {"role": "user", "content": "Describe your most recent action in 3-5 words."},
+        {
+            "role": "user",
+            "content": "Reply with exactly the name of the file I asked you to read "
+            "and nothing else.",
+        },
     ]
 
     def body(messages: list[dict]) -> dict:

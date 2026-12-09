@@ -672,7 +672,7 @@ def clear() -> None:
 # stale with every other check green. sha256 of inspect.getsource, keyed
 # (module, qualname), as verifyattn pins its own sources; getsource follows
 # __wrapped__, so a class-level wrapper never reads as drift. Validated on
-# mlx-vlm 0.7.2, and every one unchanged in 0.7.8; add a digest only after
+# mlx-vlm 0.7.2, and every one unchanged in 0.7.8 and 0.7.10; add a digest only after
 # re-reading that function against the trim wrap.
 VALIDATED_KV8_SOURCES: dict[tuple[str, str], str] = {
     ("mlx_vlm.models.cache", "KVCache.update_and_fetch"): (
