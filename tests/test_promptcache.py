@@ -161,6 +161,54 @@ class FakeMeta:
         return sum(a.nbytes for a in self.cache if a is not None)
 
 
+class FakeLmKV:
+    """mlx-lm >= 0.32's KVCache: no `meta_state`; `state` is the whole padded
+    (keys, values, offset) tuple, the offset a plain int the setter unpacks."""
+
+    def __init__(self, keys=None, values=None, offset: int = 0):
+        self.keys, self.values, self.offset = keys, values, offset
+
+    def is_trimmable(self) -> bool:
+        return True
+
+    def trim(self, n: int) -> int:
+        n = min(self.offset, n)
+        self.offset -= n
+        return n
+
+    @property
+    def state(self):
+        return self.keys, self.values, self.offset
+
+    @state.setter
+    def state(self, v):
+        self.keys, self.values, self.offset = v
+
+
+class FakeLmArrays:
+    """mlx-lm >= 0.32's ArraysCache: no `meta_state`; `state` nests the layer's
+    own list of arrays beside two optional batch arrays."""
+
+    def __init__(self, cache=None, left_padding=None, lengths=None):
+        self.cache = list(cache) if cache else [None, None]
+        self.left_padding, self.lengths = left_padding, lengths
+
+    def is_trimmable(self) -> bool:
+        return False
+
+    @property
+    def state(self):
+        return self.cache, self.left_padding, self.lengths
+
+    @state.setter
+    def state(self, v):
+        self.cache, self.left_padding, self.lengths = v
+
+    @property
+    def nbytes(self) -> int:
+        return sum(a.nbytes for a in self.cache if a is not None)
+
+
 # mlx-vlm's KVCache step: what a prefill grows the padded fake by.
 PREFILL_STEP = 256
 
@@ -1239,6 +1287,44 @@ def test_fork_copy_carries_a_layers_meta_state_over():
     # And the source keeps its own: the next conversation forks from it again.
     assert src[0].meta_state == ("4096", "3")
     assert src[0].state == [FakeArray(1)]
+
+
+def test_fork_copy_handles_a_cache_with_no_meta_state():
+    # mlx-lm >= 0.32 dropped `meta_state` and folded the bookkeeping into
+    # `state` as plain ints: the copy must carry them as ints, not hand them
+    # to copy_array, and must not demand an attribute the class lacks.
+    keys, values = FakeArray(1), FakeArray(2)
+    src = [FakeLmKV(keys, values, offset=300)]
+    dst = [FakeLmKV()]
+    fork_copy(src, dst, copy_array)
+    assert dst[0].offset == 300
+    assert type(dst[0].offset) is int
+    assert dst[0].keys == keys and dst[0].keys is not keys
+    assert dst[0].values == values and dst[0].values is not values
+    assert src[0].keys is keys and src[0].offset == 300
+
+
+def test_fork_copy_copies_a_nested_state_array_by_array():
+    a, b = FakeArray(1), FakeArray(2)
+    src = [FakeLmArrays([a, None], left_padding=None, lengths=b)]
+    dst = [FakeLmArrays()]
+    fork_copy(src, dst, copy_array)
+    assert dst[0].cache[0] == a and dst[0].cache[0] is not a
+    assert dst[0].cache[1] is None
+    assert dst[0].lengths == b and dst[0].lengths is not b
+    assert dst[0].left_padding is None
+    assert dst[0].cache is not src[0].cache
+
+
+def test_snapshot_and_restore_handle_a_nested_state():
+    a = FakeArray(1)
+    layer = FakeLmArrays([a, None])
+    snap, nbytes = snapshot([layer], copy_array)
+    assert nbytes == a.nbytes
+    layer.cache = [FakeArray(9), FakeArray(9)]
+    restore([layer], snap, copy_array)
+    assert layer.cache[0] == a and layer.cache[0] is not a
+    assert layer.cache[1] is None
 
 
 def test_slot_bytes_sums_every_layer():

@@ -47,7 +47,7 @@ def test_lm_snapshot_restore_is_bit_exact():
     for a, b in zip(work, ref, strict=True):
         off = int(a.offset)
         assert off == int(b.offset)
-        for xa, xb in zip(a.state, b.state, strict=True):
+        for xa, xb in ((a.keys, b.keys), (a.values, b.values)):
             d = mx.max(
                 mx.abs(xa[..., :off, :].astype(mx.float32) - xb[..., :off, :].astype(mx.float32))
             )
@@ -116,8 +116,15 @@ def test_lm_fork_copy_matches_a_cold_prefill_bit_for_bit():
     def assert_identical(x, y):
         for a, b in zip(x, y, strict=True):
             assert int(a.offset) == int(b.offset)
-            for xa, xb in zip(a.state, b.state, strict=True):
-                d = mx.max(mx.abs(xa.astype(mx.float32) - xb.astype(mx.float32)))
+            off = int(a.offset)
+            # mlx-lm >= 0.32's `state` is (keys, values, offset) over the whole
+            # padded buffers; only the first `offset` rows are the cache.
+            for xa, xb in ((a.keys, b.keys), (a.values, b.values)):
+                d = mx.max(
+                    mx.abs(
+                        xa[..., :off, :].astype(mx.float32) - xb[..., :off, :].astype(mx.float32)
+                    )
+                )
                 mx.eval(d)
                 assert d.item() == 0.0
 
