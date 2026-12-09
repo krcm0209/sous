@@ -52,8 +52,15 @@ _SCAN_TO = 70_000
 # against backend/metal/scaled_dot_product_attention.cpp, nax.platform_reason()
 # against is_nax_available() in backend/metal/device.cpp, and kernels/nax.h's
 # nax_coord() against BaseNAXFrag::get_coord() in kernels/steel/gemm/nax.h.
-# Re-read all three before extending this on a bump.
-VALIDATED_MLX = frozenset({"0.32.2", "0.32.3"})
+# Re-read all three before extending this on a bump, and the vector kernels in
+# kernels/sdpa_vector.h, where the order a plan visits its keys in lives.
+# 0.32.4 changed none of the three, but its two-pass kernel visits a block's
+# keys four per iteration with a one-key tail loop, and on a GPU whose thread
+# limit that pipeline misses (M1, M2) takes a one-key variant instead, chosen
+# per call from 32 * gqa * q_len. Key i still lands in block i % blocks, in
+# ascending order, through the same expression in every body, so plan() needs
+# nothing new; that the bodies also round alike is the probe's to show.
+VALIDATED_MLX = frozenset({"0.32.2", "0.32.3", "0.32.4"})
 # The MoE variant reuses the same verifier class with other attention shapes.
 SUPPORTED_MODEL_TYPES = frozenset({"qwen3_5"})
 # Every mlx-vlm function the hook calls or re-implements around, by the module
@@ -77,8 +84,8 @@ _SOURCES = {
 }
 # sha256 of inspect.getsource() as validated (identical in mlx-vlm 0.7.1 and
 # 0.7.2; 0.7.8 moved only the two left-padding helpers, read against the hook
-# and listed with the release). Add a hash only after re-reading that function
-# against the hook.
+# and listed with the release; 0.7.10 moved none). Add a hash only after
+# re-reading that function against the hook.
 VALIDATED_MLX_VLM_SOURCES: dict[str, frozenset[str]] = {
     "Qwen3_5BatchInvariantForward._attention": frozenset(
         {"7790ae37e7a0d78d2287217a3050e03a4b9b7c10eb1e60839e4315226186cdf1"}

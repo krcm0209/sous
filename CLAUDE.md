@@ -354,7 +354,12 @@ goal.
   assigns key i to simdgroup `i % 32` or block `i % blocks` whatever the key
   count and the causal mask skips excluded keys, and `plan()` mirrors the
   dispatch of the mlx releases in `VALIDATED_MLX` — on every mlx bump re-read
-  `scaled_dot_product_attention.cpp`, and the `is_nax_available()`
+  `scaled_dot_product_attention.cpp` and the vector kernels in
+  `kernels/sdpa_vector.h` (the order a plan visits its keys in lives there:
+  from 0.32.4 the two-pass kernel takes four keys per iteration with a
+  one-key tail, and a one-key variant on M1/M2, the same order and
+  expression in every body, so only the probe shows they round alike), and
+  the `is_nax_available()`
   (`device.cpp`) and `BaseNAXFrag::get_coord()` (`steel/gemm/nax.h`) that
   `nax.py` and `kernels/nax.h` mirror, before extending it; every
   mlx-vlm function the hook reads is pinned by source hash
@@ -383,6 +388,37 @@ goal.
   instead; tileattn still sends every sub-`N0` run through
   `grouped_attention` (T = 1 and 2 included) and relies on it equalling
   stock one-row SDPA.
+- `engine/verifynorm.py` gives mlx-vlm's exact verifier the plain forward's
+  gated-delta q/k epsilon. From mlx-vlm 0.7.9 `Qwen3_5GatedDeltaNet._normalize_qk`
+  (prefill and one-row decode) passes `rms_norm` an epsilon of `1e-6 / head
+  width` while the verifier's copy,
+  `Qwen3_5BatchInvariantForward._normalize_gated_delta_qk`, still passes
+  `1e-6`, so a stock verify row no longer equals its one-row decode call —
+  on every Mac, the M5 Pro's kernels included, since they sit around that
+  function and never replace it. The verifier is handed the layer, so a
+  class-level `functools.wraps` wrapper (installed once per process, never
+  removed) returns `layer._normalize_qk(q, k)` for a layer tagged `_TAG`
+  (`object.__setattr__`, out of mlx's parameter tree) and what it wrapped
+  for any other; `enable()` tags every module of the loaded language model
+  whose class resolves `_normalize_qk` to the pinned function, so a subclass
+  that overrides it stays stock. `VLMEngine.__init__` calls it with
+  `enabled=` whether a drafter loaded, before `verifyattn.enable`; it never
+  raises. `off` is no drafter; `unavailable` is one INFO line for a model
+  with no such layer and one `warnings.warn` when either function's source
+  hash is off `VALIDATED_NORM_SOURCES` — the pair must then be re-read, and
+  mlx-vlm aligning the two itself is the day the module goes (the two
+  witness tests at the top of `tests/test_verifynorm.py` fail then). The
+  load line carries `verify_norm=` and the status document a `verify_norm`
+  block. Prefill never enters the verifier, so the fork key ignores it; the
+  tiny models in `tests/tile_fixtures.py` and `tests/proj_fixtures.py` are
+  built aligned (`tfx.aligned`), because every "stock's own exactness"
+  assertion rests on it. mlx and mlx-vlm move as a pair for a second reason:
+  the verifier's own Metal kernel mirrors mlx's `quantized_matmul` sum, and
+  mlx 0.32.4 changed it (mlx-vlm 0.7.9 follows, 0.7.8 does not). From the
+  same release `generate_step` resolves an unset temperature, `top_p` or
+  `top_k` from the checkpoint's generation config, so `prefill()` passes
+  `temperature=0`: unset, the token every prefill segment samples and
+  throws away would be a draw from `mx.random`.
 - `engine/tileattn.py` serves decode's one-row attention and the exact
   verifier's attention from one GQA-packed MPP tile on the M5's tensor
   units (`kernels/attention_tile.metal`: a split kernel and a fixed-order

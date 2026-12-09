@@ -162,7 +162,7 @@ def tiny_quantized_model(*, seed: int = 0) -> Any:
     lm.set_dtype(mx.bfloat16)
     nn.quantize(lm, group_size=64, bits=4)
     mx.eval(lm.parameters())
-    return lm
+    return tfx.aligned(lm)
 
 
 def guard_proj_state(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from sous.engine import tileattn, verifyattn
+from sous.engine import tileattn, verifyattn, verifynorm
 
 VOCAB = 512
 
@@ -108,9 +108,13 @@ def serving_qkv(n: int, t: int, *, seed: int = 0) -> tuple[Any, Any, Any]:
     return pool.transpose(0, 2, 1, 3), keys[:, :, :n, :], values[:, :, :n, :]
 
 
-def tiny_language_model(*, seed: int = 0, heads: int = 24, kv_heads: int = 4) -> Any:
+def tiny_language_model(
+    *, seed: int = 0, heads: int = 24, kv_heads: int = 4, verify_norm: bool = True
+) -> Any:
     """A random qwen3_5 language model with two full-attention layers (1 and 3) at
-    the 27B's attention shape by default, bf16, unquantized."""
+    the 27B's attention shape by default, bf16, unquantized. Its verifier's
+    gated-delta normalisation is aligned with the forward's, as the engine aligns
+    it for a load with a drafter, unless `verify_norm` is off."""
     import mlx.core as mx
     from mlx_vlm.models.qwen3_5.config import TextConfig
     from mlx_vlm.models.qwen3_5.language import LanguageModel
@@ -137,6 +141,16 @@ def tiny_language_model(*, seed: int = 0, heads: int = 24, kv_heads: int = 4) ->
     lm = LanguageModel(args)
     lm.set_dtype(mx.bfloat16)
     mx.eval(lm.parameters())
+    if verify_norm:
+        aligned(lm)
+    return lm
+
+
+def aligned(lm: Any) -> Any:
+    """`lm` with its exact verifier normalising gated-delta q and k as its plain
+    forward does: mlx-vlm's own verify rows equal one-row decode only then."""
+    status = verifynorm.enable(lm, enabled=True)
+    assert status["state"] == "active", status
     return lm
 
 

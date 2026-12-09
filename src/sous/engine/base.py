@@ -424,6 +424,12 @@ class ManagedEngine:
         return getattr(self._inner, "verify_attention_status", None)
 
     @property
+    def verify_norm_status(self) -> dict | None:
+        # Optional on purpose, like verify_attention_status: whether the VLM
+        # backend aligned the verifier's gated-delta normalisation.
+        return getattr(self._inner, "verify_norm_status", None)
+
+    @property
     def draft_context_status(self) -> dict | None:
         # Optional on purpose, like verify_attention_status: the VLM backend's
         # word on whether its drafter is seeded with the prompt's hidden states.
@@ -769,6 +775,9 @@ class EngineManager:
             line += f" verify_attention={verify['state']}"
             if verify.get("probe_seconds") is not None:
                 line += f" verify_attention_probe_s={verify['probe_seconds']}"
+        norm = engine.verify_norm_status
+        if norm is not None:
+            line += f" verify_norm={norm['state']}"
         context = engine.draft_context_status
         if context is not None:
             line += f" draft_context={context['state']}"
@@ -1144,6 +1153,9 @@ class EngineManager:
                         "state": verify["state"],
                         "reason": verify["reason"],
                     }
+                norm = self._engine.verify_norm_status
+                if norm is not None:
+                    out["verify_norm"] = {"state": norm["state"], "reason": norm["reason"]}
                 context = self._engine.draft_context_status
                 if context is not None:
                     out["draft_context"] = {
