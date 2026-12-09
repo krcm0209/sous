@@ -78,6 +78,33 @@ def all_trimmable(cache: Sequence[Any]) -> bool:
     return all(getattr(c, "is_trimmable", lambda: False)() for c in cache)
 
 
+def copy_state(value: Any, copy_array: Callable) -> Any:
+    """Copy a layer's `state`, keeping its shape: arrays go through
+    `copy_array`, and `None` and plain scalars pass through untouched.
+
+    mlx-lm >= 0.32 (0.31.3 still had `meta_state`) folded a layer's
+    bookkeeping into `state` itself: KVCache is `(keys, values, offset)`,
+    RotatingKVCache adds `keep`, `max_size` and `_idx`, and ArraysCache nests
+    its list of arrays beside two optional batch arrays. mlx-vlm's classes
+    still return a flat tuple of arrays and carry the rest in `meta_state`.
+    One structure-preserving walk serves both, and hands every setter back the
+    tuple shape it unpacks.
+    """
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    if isinstance(value, list):
+        return [copy_state(v, copy_array) for v in value]
+    if isinstance(value, tuple):
+        return tuple(copy_state(v, copy_array) for v in value)
+    return copy_array(value)
+
+
+def _state_nbytes(value: Any) -> int:
+    if isinstance(value, list | tuple):
+        return sum(_state_nbytes(v) for v in value)
+    return getattr(value, "nbytes", 0) if value is not None else 0
+
+
 def snapshot(cache: Sequence[Any], copy_array: Callable) -> tuple[list, int]:
     """Record what it takes to put `cache` back exactly as it is now.
 
@@ -94,20 +121,21 @@ def snapshot(cache: Sequence[Any], copy_array: Callable) -> tuple[list, int]:
         if getattr(c, "is_trimmable", lambda: False)():
             out.append(("trim", int(getattr(c, "offset", 0) or 0)))
             continue
-        # mlx cache classes carry bookkeeping in meta_state as well as state.
-        # ArraysCache — today's only non-trimmable class — inherits "" from
-        # _BaseCache, so copying state alone is a complete snapshot. Assert
-        # that stays true: a future non-trimmable cache with real meta_state
-        # would otherwise restore wrongly and silently, and the warm-retry
-        # path even absorbs this raise into a cold run rather than failing
-        # the turn, so this check is cheap insurance, not a new failure mode.
+        # mlx-vlm's cache classes can carry bookkeeping in meta_state as well
+        # as state (mlx-lm >= 0.32's have no meta_state: it is inside state).
+        # ArraysCache — today's only non-trimmable class — has none, so
+        # copying state alone is a complete snapshot. Assert that stays true:
+        # a future non-trimmable cache with real meta_state would otherwise
+        # restore wrongly and silently, and the warm-retry path even absorbs
+        # this raise into a cold run rather than failing the turn, so this
+        # check is cheap insurance, not a new failure mode.
         meta_state = getattr(c, "meta_state", "")
         assert not meta_state, (
             f"{type(c).__name__}.meta_state is non-empty; snapshot()/restore() "
             "must be extended to copy it, not just state"
         )
-        copies = [None if a is None else copy_array(a) for a in c.state]
-        nbytes += sum(getattr(a, "nbytes", 0) for a in copies if a is not None)
+        copies = copy_state(c.state, copy_array)
+        nbytes += _state_nbytes(copies)
         out.append(("state", copies))
     return out, nbytes
 
@@ -122,7 +150,7 @@ def restore(cache: Sequence[Any], snap: Sequence[tuple], copy_array: Callable) -
             if current > value:
                 c.trim(current - value)
             continue
-        c.state = [None if a is None else copy_array(a) for a in value]
+        c.state = copy_state(value, copy_array)
 
 
 def trim_to(cache: Sequence[Any], n_tokens: int) -> None:
@@ -271,12 +299,15 @@ def fork_copy(src: Sequence[Any], dst: Sequence[Any], copy_array: Callable) -> N
     """Make `dst` — a fresh cache of the same layout — hold exactly what `src`
     holds now, as an independent copy.
 
-    Every layer's `state` is copied array by array and `meta_state` carried
-    over: that pair is what mlx's own `_BaseCache.from_state` rebuilds a layer
-    from, so it is complete for every cache class mlx ships. A KVCache's
+    Every layer's `state` is copied array by array (`copy_state`) and, on a
+    class that has one, its `meta_state` carried over: mlx-vlm rebuilds a layer
+    from that pair, while mlx-lm >= 0.32 has no `meta_state` and keeps all of
+    it inside `state`, so `state` alone is complete there. mlx-vlm's KVCache
     `state` getter slices keys/values to the current offset, so the copy
     materialises just that many tokens (no step padding) and the setter
-    derives the offset from the copied shape. Unlike `snapshot`, which records
+    derives the offset from the copied shape; mlx-lm's returns the whole
+    padded buffers with the offset beside them, so that copy keeps the
+    source's capacity. Unlike `snapshot`, which records
     only an offset for a layer it will later restore in place, a fork must
     copy the attention layers too — it is a second cache, not a bookmark.
 
@@ -287,8 +318,9 @@ def fork_copy(src: Sequence[Any], dst: Sequence[Any], copy_array: Callable) -> N
     quantizes its KV.
     """
     for s, d in zip(src, dst, strict=True):
-        d.state = [None if a is None else copy_array(a) for a in s.state]
-        d.meta_state = s.meta_state
+        d.state = copy_state(s.state, copy_array)
+        if hasattr(s, "meta_state"):
+            d.meta_state = s.meta_state
 
 
 def metal_headroom(*, working_set: int, active: int) -> int:
