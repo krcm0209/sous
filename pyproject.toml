@@ -57,7 +57,7 @@ dependencies = [
     # VLMEngine._positions is silently overwritten and inert. The two pins
     # move as a pair: mlx-vlm's exact verifier mirrors mlx's own quantized
     # matmul, and from 0.7.9 it mirrors the one mlx 0.32.4 changed.
-    "mlx-vlm==0.7.10",
+    "mlx-vlm==0.8.4",
     "psutil>=7",
     # `sous top` (src/sous/tui.py) imports rich.text.Text directly. Textual
     # pulls rich in, but a direct import must be a direct dependency.
